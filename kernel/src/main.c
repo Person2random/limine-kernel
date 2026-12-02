@@ -62,6 +62,12 @@ void kmain(void) {
 	idt_init();
 	init_pmm();
 	print("PMM init\n");
+	if (graphics_virtio_gpu_init()) {
+		print("VirtIO GPU display path ready\n");
+		graphics_fpscounter_present();
+	} else {
+		print("VirtIO GPU unavailable; using Limine framebuffer\n");
+	}
 	valloc_init();
 	print("Valloc init\n");
 	lapic_init();

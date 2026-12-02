@@ -177,6 +177,7 @@ static void draw_game(const struct piece *current, uint32_t cell_size,
         put_char(board_left / 8 + 11, 4, 'T', COLOR_ACCENT, COLOR_BACKGROUND);
     }
     draw_pause_button(paused);
+    graphics_fpscounter_present();
 }
 
 static bool lock_piece(const struct piece *piece) {

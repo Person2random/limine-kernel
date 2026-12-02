@@ -73,8 +73,9 @@ isr_common_stub:
     mov [rsp + 168], rax
     jmp .frame_ready
 .same_privilege:
-    mov qword [rsp + 160], 0
-    mov qword [rsp + 168], 0
+    lea rax, [rsp + 336]
+    mov [rsp + 160], rax
+    mov qword [rsp + 168], 0x10
 .frame_ready:
     ; keep the normalized-frame base in a callee-saved register, then align
     ; the temporary call stack as required by the system v abi. the interrupted
@@ -176,20 +177,15 @@ section .userdemo progbits alloc exec nowrite align=4096
 global user_demo_start
 global user_demo_end
 user_demo_start:
-    mov eax, 1
-    lea rdi, [rel user_demo_message]
-    mov esi, user_demo_message_end - user_demo_message
-    int 0x80
-    mov eax, 2
-    xor edi, edi
-    int 0x80
-.hang:
-    pause
-    jmp .hang
-user_demo_message:
-    db "Hello from ring 3! Syscalls work."
-user_demo_message_end:
+    incbin "bin-x86_64/user_gui.bin"
 user_demo_end:
+
+section .userdoom progbits alloc exec nowrite align=4096
+global user_doom_start
+global user_doom_end
+user_doom_start:
+    incbin "bin-x86_64/user_doom.bin"
+user_doom_end:
 
 section .bss
 align 8

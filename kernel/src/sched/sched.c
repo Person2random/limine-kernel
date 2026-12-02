@@ -5,6 +5,21 @@
 #include <stdbool.h>
 #include "requests/requests.h"
 #include "mm/vmm.h"
+#include "usermode/usermode.h"
+
+_Static_assert(offsetof(struct thread_context, rip) == 120,
+               "thread context register offsets must match switch.s");
+_Static_assert(offsetof(struct thread_context, rsp) == 144,
+               "thread context stack offset must match switch.s");
+_Static_assert(sizeof(struct thread_context) == 160,
+               "thread context size must match switch.s");
+_Static_assert(offsetof(struct interrupt_frame, rip) == 136,
+               "interrupt frame offsets must match stub.asm");
+_Static_assert(offsetof(struct interrupt_frame, rsp) == 160,
+               "interrupt stack offset must match stub.asm");
+_Static_assert(sizeof(struct interrupt_frame) == 176,
+               "interrupt frame size must match stub.asm");
+
 void sleep_thread(void){
 	for(;;)
 		__asm__ volatile("sti;hlt");
@@ -60,7 +75,7 @@ struct thread* thread_create(void (*entry)(void),uint64_t cr3, bool isuser, uint
 		t->context.cs  = 0x18 | 3;
 		t->context.ss  = 0x20 | 3;
 	} else {
-		t->context.rsp = t->kstack_top;
+		t->context.rsp = t->kstack_top - sizeof(uint64_t);
 		t->context.cs  = 0x08;
 		t->context.ss  = 0x10;
 	}
@@ -71,9 +86,37 @@ void sched_init(void) {
     idle_thread = thread_create(sleep_thread, read_cr3(), false, 0);
 }
 
-void sched_tick(void) {
+static void save_interrupted_context(struct thread_context* context,
+                                     const struct interrupt_frame* frame) {
+    context->r15 = frame->r15;
+    context->r14 = frame->r14;
+    context->r13 = frame->r13;
+    context->r12 = frame->r12;
+    context->r11 = frame->r11;
+    context->r10 = frame->r10;
+    context->r9 = frame->r9;
+    context->r8 = frame->r8;
+    context->rbp = frame->rbp;
+    context->rdi = frame->rdi;
+    context->rsi = frame->rsi;
+    context->rdx = frame->rdx;
+    context->rcx = frame->rcx;
+    context->rbx = frame->rbx;
+    context->rax = frame->rax;
+    context->rip = frame->rip;
+    context->cs = frame->cs;
+    context->rflags = frame->rflags;
+    context->rsp = frame->rsp;
+    context->ss = frame->ss;
+}
+
+void sched_tick(struct interrupt_frame* frame) {
     ticks++;
-    if (!current_thread) {
+    if (!current_thread || !frame) {
+        return;
+    }
+    save_interrupted_context(&current_thread->context, frame);
+    if (!idle_thread) {
         return;
     }
 

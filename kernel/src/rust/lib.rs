@@ -3,6 +3,7 @@ use core::panic::PanicInfo;
 
 mod ps2_keyboard;
 mod ps2_mouse;
+mod virtio_gpu;
 
 #[no_mangle]
 pub extern "C" fn rust_test() -> u64 {

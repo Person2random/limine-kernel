@@ -80,7 +80,7 @@ void interrupt_handler(struct interrupt_frame* frame){
 			break;
 		case 33:
 			lapic_eoi();
-			sched_tick();
+			sched_tick(frame);
 			break;
 
 		case 65:

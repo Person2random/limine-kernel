@@ -40,5 +40,7 @@ void idt_init(void){
     idt_set_descriptor(vector, isr_stub_table[vector], 0x8E);
     vectors[vector] = true;
   }
+  idt_set_descriptor(128, isr_stub_table[128], 0xEE);
+  vectors[128] = true;
   __asm__ volatile ("lidt %0": : "m"((idt_pointer)));
 }

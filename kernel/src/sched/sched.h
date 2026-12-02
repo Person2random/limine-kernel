@@ -26,7 +26,8 @@ struct thread {
 	struct thread* prev;
 };
 
-void sched_tick();
+struct interrupt_frame;
+void sched_tick(struct interrupt_frame* frame);
 ;
 ;
 ;

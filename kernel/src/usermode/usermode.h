@@ -1,6 +1,7 @@
 #ifndef USERMODE_H
 #define USERMODE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 struct interrupt_frame {
@@ -18,6 +19,9 @@ struct interrupt_frame {
 };
 
 void user_mode_run_demo(void);
+void user_mode_run_gui(void);
+void user_mode_run_doom(void);
+bool user_mode_doom_available(void);
 void user_mode_syscall(struct interrupt_frame *frame);
 void user_mode_abort(struct interrupt_frame *frame);
 

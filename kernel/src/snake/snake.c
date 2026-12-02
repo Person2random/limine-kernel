@@ -90,6 +90,7 @@ static void draw_game_over(void) {
     put_char(6, 3, 'V', COLOR_FOOD, COLOR_TEXT_BG);
     put_char(7, 3, 'E', COLOR_FOOD, COLOR_TEXT_BG);
     put_char(8, 3, 'R', COLOR_FOOD, COLOR_TEXT_BG);
+    graphics_fpscounter_present();
 }
 
 static uint32_t random_cell(struct game *game, uint32_t limit) {
@@ -216,6 +217,7 @@ static void reset_game(struct game *game) {
     }
     draw_score(0);
     place_food(game);
+    graphics_fpscounter_present();
 }
 
 void snake_run(void) {
@@ -345,5 +347,6 @@ void snake_run(void) {
                 place_food(&game);
             }
         }
+        graphics_fpscounter_present();
     }
 }

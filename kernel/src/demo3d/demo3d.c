@@ -134,6 +134,7 @@ void demo3d_run(void) {
     int32_t angle = 0;
     uint64_t next_frame = rdtsc() + frame_ticks;
     draw_cube(angle, COLOR_CUBE);
+    graphics_fpscounter_present();
     for (;;) {
         struct keyboard_event event;
         while (keyboard_read_event(&event)) {
@@ -149,5 +150,6 @@ void demo3d_run(void) {
         draw_cube(angle, COLOR_BACKGROUND);
         angle = (angle + 3) % 360;
         draw_cube(angle, COLOR_CUBE);
+        graphics_fpscounter_present();
     }
 }

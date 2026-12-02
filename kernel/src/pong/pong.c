@@ -76,6 +76,7 @@ static void draw_scene(int32_t left_x, int32_t left_y, int32_t right_x,
                      (uint32_t)(height / 32), label[i], COLOR_TEXT, 0x304050);
         }
     }
+    graphics_fpscounter_present();
 }
 
 void pong_run(void) {
@@ -248,5 +249,6 @@ void pong_run(void) {
         old_ball_x = ball_x;
         old_ball_y = ball_y;
         mouse_cursor_draw((uint32_t)mouse_x, (uint32_t)mouse_y);
+        graphics_fpscounter_present();
     }
 }

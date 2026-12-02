@@ -43,6 +43,8 @@ SECTIONS
 
     .rodata : {
         *(.rodata .rodata.*)
+        KEEP(*(.userdemo))
+        KEEP(*(.userdoom))
     } :rodata
 
     /* Add a .note.gnu.build-id output section in case a build ID flag is added to the */
