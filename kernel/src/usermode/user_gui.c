@@ -13,6 +13,45 @@ typedef unsigned long long u64;
 #define APP_COUNT 14
 #define APP_SEARCH_MAX 64
 #define APP_CARD_HEIGHT 88
+#define APP_WINDOW_MAX 5
+#define APP_WINDOW_WIDTH 480
+#define APP_WINDOW_HEIGHT 340
+#define APP_WINDOW_TITLE_HEIGHT 32
+#define SNAKE_CAPACITY 512
+#define EDITOR_CAPACITY 512
+
+enum snake_direction {
+    SNAKE_UP,
+    SNAKE_RIGHT,
+    SNAKE_DOWN,
+    SNAKE_LEFT
+};
+
+struct app_window {
+    u32 app_id;
+    u32 x;
+    u32 y;
+    u32 width;
+    u32 height;
+    u32 visible;
+    u32 angle;
+    u32 paused;
+    u32 snake_x[SNAKE_CAPACITY];
+    u32 snake_y[SNAKE_CAPACITY];
+    u32 snake_columns;
+    u32 snake_rows;
+    u32 snake_length;
+    u32 snake_head;
+    u32 snake_food_x;
+    u32 snake_food_y;
+    u32 snake_direction;
+    u32 snake_started;
+    u32 snake_game_over;
+    u64 random_state;
+    u64 next_update;
+    char editor[EDITOR_CAPACITY];
+    u32 editor_length;
+};
 
 struct theme_palette {
     u32 text;
@@ -189,20 +228,17 @@ static void select_theme(struct theme_palette *theme, u32 mode, u32 seed) {
     }
 }
 
+static u32 app_is_windowed(u32 app_id) {
+    return app_id == USER_APP_SNAKE || app_id == USER_APP_3D ||
+           app_id == USER_APP_EDITOR || app_id == USER_APP_FASTFETCH;
+}
+
 static u32 select_app(u32 position, const char *query, u32 query_length) {
     u32 app_index = filtered_app_at(query, query_length, position);
     if (app_index >= APP_COUNT) {
         return APP_COUNT;
     }
-    if (apps[app_index].id == USER_APP_TERMINAL ||
-        apps[app_index].id == USER_APP_THEMES) {
-        return apps[app_index].id;
-    }
-    if (syscall6(USER_SYSCALL_LAUNCH_APP, apps[app_index].id, 0, 0, 0, 0, 0) ==
-        (u64)-1) {
-        return APP_COUNT + 1;
-    }
-    return APP_COUNT + 2;
+    return apps[app_index].id;
 }
 
 static void clear_log(char log[LOG_ROWS][MAX_COLUMNS], u32 *line_count,
@@ -529,11 +565,537 @@ static void draw_drag_outline(const struct theme_palette *theme,
               theme->title);
 }
 
+static const char *app_window_title(u32 app_id, u32 *length) {
+    for (u32 index = 0; index < APP_COUNT; index++) {
+        if (apps[index].id == app_id) {
+            *length = 0;
+            while (apps[index].name[*length]) {
+                (*length)++;
+            }
+            return apps[index].name;
+        }
+    }
+    *length = 0;
+    return "App";
+}
+
+static void draw_app_pixel(const struct app_window *window, u32 x, u32 y,
+                           u32 color) {
+    u32 left = window->x + 12;
+    u32 top = window->y + APP_WINDOW_TITLE_HEIGHT + 48;
+    if (x < window->width - 24 && y < window->height - 64) {
+        fill_rect(left + x, top + y, 1, 1, color);
+    }
+}
+
+static i32 app_sine(u32 degrees) {
+    degrees %= 360;
+    i32 sign = 1;
+    if (degrees > 180) {
+        degrees = 360 - degrees;
+        sign = -1;
+    }
+    i32 product = (i32)degrees * (180 - (i32)degrees);
+    return sign * (4 * product * 1000) / (40500 - product);
+}
+
+static void draw_app_line(const struct app_window *window, i32 x0, i32 y0,
+                          i32 x1, i32 y1, u32 color) {
+    i32 dx = x1 >= x0 ? x1 - x0 : x0 - x1;
+    i32 sx = x0 < x1 ? 1 : -1;
+    i32 dy = y1 >= y0 ? y0 - y1 : y1 - y0;
+    i32 sy = y0 < y1 ? 1 : -1;
+    i32 error = dx + dy;
+    for (;;) {
+        if (x0 >= 0 && y0 >= 0) {
+            draw_app_pixel(window, (u32)x0, (u32)y0, color);
+        }
+        if (x0 == x1 && y0 == y1) {
+            break;
+        }
+        i32 twice_error = 2 * error;
+        if (twice_error >= dy) {
+            error += dy;
+            x0 += sx;
+        }
+        if (twice_error <= dx) {
+            error += dx;
+            y0 += sy;
+        }
+    }
+}
+
+static u32 snake_random(struct app_window *window, u32 limit) {
+    u64 value = window->random_state;
+    value ^= value << 13;
+    value ^= value >> 7;
+    value ^= value << 17;
+    window->random_state = value;
+    return limit == 0 ? 0 : (u32)(value % limit);
+}
+
+static u32 snake_cell_occupied(const struct app_window *window, u32 x,
+                               u32 y) {
+    for (u32 segment = 0; segment < window->snake_length; segment++) {
+        u32 index =
+            (window->snake_head + SNAKE_CAPACITY - segment) % SNAKE_CAPACITY;
+        if (window->snake_x[index] == x && window->snake_y[index] == y) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void snake_place_food(struct app_window *window) {
+    u32 cells = window->snake_columns * window->snake_rows;
+    u32 start = snake_random(window, cells);
+    for (u32 offset = 0; offset < cells; offset++) {
+        u32 candidate = (start + offset) % cells;
+        u32 x = candidate % window->snake_columns;
+        u32 y = candidate / window->snake_columns;
+        if (!snake_cell_occupied(window, x, y)) {
+            window->snake_food_x = x;
+            window->snake_food_y = y;
+            return;
+        }
+    }
+    window->snake_game_over = 1;
+}
+
+static void reset_snake_window(struct app_window *window) {
+    window->snake_head = 2;
+    window->snake_length = 3;
+    window->snake_direction = SNAKE_RIGHT;
+    window->snake_game_over = 0;
+    window->snake_x[2] = window->snake_columns / 2;
+    window->snake_y[2] = window->snake_rows / 2;
+    window->snake_x[1] = window->snake_x[2] - 1;
+    window->snake_y[1] = window->snake_y[2];
+    window->snake_x[0] = window->snake_x[2] - 2;
+    window->snake_y[0] = window->snake_y[2];
+    snake_place_food(window);
+    window->next_update = uptime_milliseconds() + 120;
+}
+
+static void copy_app_window(struct app_window *destination,
+                            const struct app_window *source) {
+    u8 *destination_bytes = (u8 *)destination;
+    const u8 *source_bytes = (const u8 *)source;
+    for (u32 index = 0; index < sizeof(*destination); index++) {
+        destination_bytes[index] = source_bytes[index];
+    }
+}
+
+static void initialize_app_window(struct app_window *window, u32 app_id,
+                                  u32 x, u32 y, u32 width, u32 height) {
+    u8 *bytes = (u8 *)window;
+    for (u32 index = 0; index < sizeof(*window); index++) {
+        bytes[index] = 0;
+    }
+    window->app_id = app_id;
+    window->x = x;
+    window->y = y;
+    window->width = width;
+    window->height = height;
+    window->visible = 1;
+    window->random_state = uptime_milliseconds() ^ (u64)(x * 65537 + y + 1);
+    if (window->random_state == 0) {
+        window->random_state = 1;
+    }
+    if (app_id == USER_APP_SNAKE) {
+        window->snake_columns = (width - 40) / 12;
+        window->snake_rows = (height - 100) / 12;
+        if (window->snake_columns > 32) window->snake_columns = 32;
+        if (window->snake_rows > 16) window->snake_rows = 16;
+        window->snake_started = 0;
+        reset_snake_window(window);
+    }
+}
+
+static i32 open_app_window(struct app_window windows[APP_WINDOW_MAX],
+                           u32 *window_count, u32 app_id,
+                           u32 screen_width, u32 screen_height,
+                           u32 dock_height) {
+    if (!app_is_windowed(app_id)) {
+        return -1;
+    }
+    for (u32 index = 0; index < *window_count; index++) {
+        if (windows[index].app_id == app_id) {
+            struct app_window selected;
+            copy_app_window(&selected, &windows[index]);
+            selected.visible = 1;
+            for (u32 move = index; move + 1 < *window_count; move++) {
+                copy_app_window(&windows[move], &windows[move + 1]);
+            }
+            copy_app_window(&windows[*window_count - 1], &selected);
+            return (i32)(*window_count - 1);
+        }
+    }
+    if (*window_count >= APP_WINDOW_MAX) {
+        return -1;
+    }
+
+    u32 width = screen_width < APP_WINDOW_WIDTH + 32
+                    ? screen_width - 32
+                    : APP_WINDOW_WIDTH;
+    u32 available_height = screen_height - dock_height - 24;
+    u32 height = available_height < APP_WINDOW_HEIGHT
+                     ? available_height
+                     : APP_WINDOW_HEIGHT;
+    if (width < 240 || height < 180) {
+        return -1;
+    }
+    u32 max_x = screen_width - width;
+    u32 max_y = screen_height - dock_height - height - 8;
+    u32 x = 24 + (*window_count * 32);
+    u32 y = 24 + (*window_count * 28);
+    if (x > max_x) x = max_x;
+    if (y > max_y) y = max_y;
+    initialize_app_window(&windows[*window_count], app_id, x, y, width,
+                          height);
+    (*window_count)++;
+    return (i32)(*window_count - 1);
+}
+
+static void draw_snake_window(const struct theme_palette *theme,
+                              const struct app_window *window) {
+    u32 left = window->x + 12;
+    u32 top = window->y + APP_WINDOW_TITLE_HEIGHT + 48;
+    u32 cell_size = 12;
+    u32 board_width = window->snake_columns * cell_size;
+    u32 board_height = window->snake_rows * cell_size;
+    fill_rect(left, top, board_width, board_height, 0x182830);
+    for (u32 x = 0; x <= window->snake_columns; x++) {
+        fill_rect(left + x * cell_size, top, 1, board_height, 0x243640);
+    }
+    for (u32 y = 0; y <= window->snake_rows; y++) {
+        fill_rect(left, top + y * cell_size, board_width, 1, 0x243640);
+    }
+    for (u32 segment = 0; segment < window->snake_length; segment++) {
+        u32 index =
+            (window->snake_head + SNAKE_CAPACITY - segment) % SNAKE_CAPACITY;
+        fill_rect(left + window->snake_x[index] * cell_size + 1,
+                  top + window->snake_y[index] * cell_size + 1,
+                  cell_size - 1, cell_size - 1,
+                  segment == 0 ? 0x7CFC9A : 0x32CD72);
+    }
+    fill_rect(left + window->snake_food_x * cell_size + 3,
+              top + window->snake_food_y * cell_size + 3, cell_size - 4,
+              cell_size - 4, 0xFF5C5C);
+    if (!window->snake_started) {
+        draw_text(window->x + 12, window->y + 40, "Enter starts; arrows/WASD move",
+                  29, theme->text, theme->window);
+    } else if (window->snake_game_over) {
+        draw_text(window->x + 12, window->y + 40,
+                  "Game over - press R to restart", 30, theme->close,
+                  theme->window);
+    } else {
+        draw_text(window->x + 12, window->y + 40,
+                  "Arrows/WASD move; eat the red food", 35, theme->text,
+                  theme->window);
+    }
+}
+
+static void draw_3d_window(const struct theme_palette *theme,
+                           const struct app_window *window) {
+    static const i32 vertices[8][3] = {
+        {-70, -70, -70}, {70, -70, -70}, {70, 70, -70}, {-70, 70, -70},
+        {-70, -70, 70},  {70, -70, 70},  {70, 70, 70},  {-70, 70, 70}};
+    static const u8 edges[12][2] = {
+        {0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
+        {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    i32 px[8];
+    i32 py[8];
+    i32 angle = (i32)window->angle;
+    i32 sx = app_sine((u32)angle);
+    i32 cx = app_sine((u32)(angle + 90));
+    i32 sy = app_sine((u32)(angle * 2));
+    i32 cy = app_sine((u32)(angle * 2 + 90));
+    i32 sz = app_sine((u32)(angle / 2));
+    i32 cz = app_sine((u32)(angle / 2 + 90));
+    i32 view_width = (i32)window->width - 24;
+    i32 view_height = (i32)window->height - 64;
+    i32 center_x = view_width / 2;
+    i32 center_y = view_height / 2;
+    i32 focal = center_x < center_y ? center_x : center_y;
+    focal = focal * 3 / 2;
+
+    fill_rect(window->x + 12, window->y + APP_WINDOW_TITLE_HEIGHT + 48,
+              (u32)view_width, (u32)view_height, 0x101820);
+    draw_text(window->x + 12, window->y + 40,
+              "Rotating cube - Space pauses", 28, theme->text, theme->window);
+    for (u32 index = 0; index < 8; index++) {
+        i32 x = vertices[index][0];
+        i32 y = vertices[index][1];
+        i32 z = vertices[index][2];
+        i32 ry = (y * cx - z * sx) / 1000;
+        i32 rz = (y * sx + z * cx) / 1000;
+        i32 rx = (x * cy + rz * sy) / 1000;
+        rz = (-x * sy + rz * cy) / 1000;
+        i32 fx = (rx * cz - ry * sz) / 1000;
+        i32 fy = (rx * sz + ry * cz) / 1000;
+        i32 depth = rz + 320;
+        px[index] = center_x + fx * focal / depth;
+        py[index] = center_y - fy * focal / depth;
+    }
+    for (u32 edge = 0; edge < 12; edge++) {
+        draw_app_line(window, px[edges[edge][0]], py[edges[edge][0]],
+                      px[edges[edge][1]], py[edges[edge][1]], theme->accent);
+    }
+}
+
+static void draw_editor_window(const struct theme_palette *theme,
+                               const struct app_window *window,
+                               u32 focused) {
+    u32 left = window->x + 12;
+    u32 top = window->y + APP_WINDOW_TITLE_HEIGHT + 48;
+    u32 columns = (window->width - 28) / 8;
+    u32 rows = (window->height - 72) / 16;
+    u32 line = 0;
+    u32 column = 0;
+    u32 cursor_x = 0;
+    u32 cursor_y = 0;
+    fill_rect(left, top, window->width - 24, window->height - 64,
+              theme->window);
+    draw_text(window->x + 12, window->y + 40,
+              "Scratch editor - text is not saved", 34, theme->text,
+              theme->window);
+    for (u32 index = 0; index < window->editor_length; index++) {
+        if (line >= rows) break;
+        if (column >= columns || window->editor[index] == '\n') {
+            line++;
+            column = 0;
+            if (window->editor[index] == '\n') continue;
+        }
+        if (index + 1 == window->editor_length) {
+            cursor_x = column + 1;
+            cursor_y = line;
+        }
+        draw_text(left + column * 8, top + line * 16,
+                  &window->editor[index], 1, theme->text, theme->window);
+        column++;
+    }
+    if (window->editor_length == 0) {
+        cursor_x = 0;
+        cursor_y = 0;
+    }
+    if (focused && line < rows && cursor_y < rows && cursor_x < columns) {
+        draw_text(left + cursor_x * 8, top + cursor_y * 16, "_", 1,
+                  theme->accent, theme->window);
+    }
+}
+
+static void draw_fastfetch_window(const struct theme_palette *theme,
+                                 const struct app_window *window) {
+    u32 x = window->x + 16;
+    u32 y = window->y + APP_WINDOW_TITLE_HEIGHT + 54;
+    draw_text(x, y, "TTL OS", 6, theme->accent, theme->window);
+    draw_text(x, y + 32, "OS: Tung Tung Larp OS", 21, theme->text,
+              theme->window);
+    draw_text(x, y + 56, "Kernel: ttlOS-0.1", 17, theme->text,
+              theme->window);
+    draw_text(x, y + 80, "Architecture: x86_64", 20, theme->text,
+              theme->window);
+    draw_text(x, y + 104, "UI: Ring-3 desktop", 18, theme->text,
+              theme->window);
+}
+
+static void draw_app_window(const struct theme_palette *theme,
+                            const struct app_window *window,
+                            u32 focused) {
+    u32 title_length;
+    const char *title = app_window_title(window->app_id, &title_length);
+    fill_rect(window->x - 2, window->y - 2, window->width + 4,
+              window->height + 4, theme->border);
+    fill_rect(window->x, window->y, window->width, window->height,
+              theme->window);
+    fill_rect(window->x, window->y, window->width, APP_WINDOW_TITLE_HEIGHT,
+              theme->title);
+    draw_app_icon(theme, window->app_id, window->x + 6, window->y + 5, 22,
+                  theme->icon);
+    draw_text(window->x + 34, window->y + 8, title, title_length, theme->text,
+              theme->title);
+    u32 button_y = window->y + 6;
+    u32 minimize_x = window->x + window->width - 56;
+    u32 close_x = window->x + window->width - 30;
+    fill_rect(minimize_x, button_y, 22, 20, theme->icon);
+    fill_rect(close_x, button_y, 22, 20, theme->close);
+    fill_rect(minimize_x + 6, button_y + 14, 10, 2, theme->text);
+    for (u32 offset = 0; offset < 8; offset++) {
+        fill_rect(close_x + 7 + offset, button_y + 5 + offset, 2, 2,
+                  theme->text);
+        fill_rect(close_x + 7 + offset, button_y + 12 - offset, 2, 2,
+                  theme->text);
+    }
+
+    if (window->app_id == USER_APP_SNAKE) {
+        draw_snake_window(theme, window);
+    } else if (window->app_id == USER_APP_3D) {
+        draw_3d_window(theme, window);
+    } else if (window->app_id == USER_APP_EDITOR) {
+        draw_editor_window(theme, window, focused);
+    } else if (window->app_id == USER_APP_FASTFETCH) {
+        draw_fastfetch_window(theme, window);
+    }
+}
+
+static u32 update_app_windows(struct app_window windows[APP_WINDOW_MAX],
+                              u32 window_count, i32 focused_window,
+                              u32 scancode, char character, u32 key_pressed,
+                              u32 key_extended) {
+    u32 redraw = 0;
+    u64 now = uptime_milliseconds();
+    for (u32 index = 0; index < window_count; index++) {
+        struct app_window *window = &windows[index];
+        if (!window->visible) continue;
+        if (window->app_id == USER_APP_3D) {
+            if ((i32)index == focused_window && key_pressed &&
+                character == ' ') {
+                window->paused = !window->paused;
+                redraw = 1;
+            }
+            if (!window->paused && now >= window->next_update) {
+                window->angle = (window->angle + 3) % 360;
+                window->next_update = now + 40;
+                redraw = 1;
+            }
+        } else if (window->app_id == USER_APP_SNAKE) {
+            if ((i32)index == focused_window && key_pressed) {
+                u32 requested = window->snake_direction;
+                if (window->snake_started && key_extended) {
+                    if (scancode == 0x48) requested = SNAKE_UP;
+                    if (scancode == 0x4D) requested = SNAKE_RIGHT;
+                    if (scancode == 0x50) requested = SNAKE_DOWN;
+                    if (scancode == 0x4B) requested = SNAKE_LEFT;
+                } else if (window->snake_started) {
+                    if (character == 'w' || character == 'W') requested = SNAKE_UP;
+                    if (character == 'd' || character == 'D') requested = SNAKE_RIGHT;
+                    if (character == 's' || character == 'S') requested = SNAKE_DOWN;
+                    if (character == 'a' || character == 'A') requested = SNAKE_LEFT;
+                }
+                if (requested != (window->snake_direction + 2) % 4) {
+                    window->snake_direction = requested;
+                }
+                if ((character == '\n' || character == '\r') &&
+                    !window->snake_started) {
+                    window->snake_started = 1;
+                    window->next_update = now + 120;
+                    redraw = 1;
+                } else if ((character == 'r' || character == 'R') &&
+                           window->snake_game_over) {
+                    reset_snake_window(window);
+                    redraw = 1;
+                }
+            }
+            if (window->snake_started && !window->snake_game_over &&
+                now >= window->next_update) {
+                window->next_update = now + 120;
+                u32 head = window->snake_head;
+                u32 x = window->snake_x[head];
+                u32 y = window->snake_y[head];
+                if (window->snake_direction == SNAKE_UP) {
+                    if (y == 0) window->snake_game_over = 1;
+                    else y--;
+                } else if (window->snake_direction == SNAKE_RIGHT) {
+                    if (++x >= window->snake_columns) window->snake_game_over = 1;
+                } else if (window->snake_direction == SNAKE_DOWN) {
+                    if (++y >= window->snake_rows) window->snake_game_over = 1;
+                } else {
+                    if (x == 0) window->snake_game_over = 1;
+                    else x--;
+                }
+                if (!window->snake_game_over) {
+                    u32 eating = x == window->snake_food_x &&
+                                 y == window->snake_food_y;
+                    u32 limit = window->snake_length - (eating ? 0 : 1);
+                    for (u32 segment = 0; segment < limit; segment++) {
+                        u32 position = (head + SNAKE_CAPACITY - segment) %
+                                       SNAKE_CAPACITY;
+                        if (window->snake_x[position] == x &&
+                            window->snake_y[position] == y) {
+                            window->snake_game_over = 1;
+                            break;
+                        }
+                    }
+                    if (!window->snake_game_over) {
+                        window->snake_head = (head + 1) % SNAKE_CAPACITY;
+                        window->snake_x[window->snake_head] = x;
+                        window->snake_y[window->snake_head] = y;
+                        if (eating && window->snake_length < SNAKE_CAPACITY) {
+                            window->snake_length++;
+                            snake_place_food(window);
+                        }
+                    }
+                }
+                redraw = 1;
+            }
+        } else if (window->app_id == USER_APP_EDITOR &&
+                   (i32)index == focused_window && key_pressed &&
+                   window->editor_length + 1 < EDITOR_CAPACITY) {
+            if (character == '\b' && window->editor_length != 0) {
+                window->editor[--window->editor_length] = '\0';
+                redraw = 1;
+            } else if ((character == '\n' || character == '\r') &&
+                       window->editor_length != 0) {
+                window->editor[window->editor_length++] = '\n';
+                window->editor[window->editor_length] = '\0';
+                redraw = 1;
+            } else if (character >= 32 && character <= 126) {
+                window->editor[window->editor_length++] = character;
+                window->editor[window->editor_length] = '\0';
+                redraw = 1;
+            }
+        }
+    }
+    return redraw;
+}
+
+static i32 focus_app_window(struct app_window windows[APP_WINDOW_MAX],
+                            u32 window_count, u32 index) {
+    if (index >= window_count) return -1;
+    struct app_window selected;
+    copy_app_window(&selected, &windows[index]);
+    selected.visible = 1;
+    for (u32 move = index; move + 1 < window_count; move++) {
+        copy_app_window(&windows[move], &windows[move + 1]);
+    }
+    copy_app_window(&windows[window_count - 1], &selected);
+    return (i32)(window_count - 1);
+}
+
+static void close_app_window(struct app_window windows[APP_WINDOW_MAX],
+                             u32 *window_count, u32 index) {
+    if (index >= *window_count) return;
+    for (u32 move = index; move + 1 < *window_count; move++) {
+        copy_app_window(&windows[move], &windows[move + 1]);
+    }
+    (*window_count)--;
+}
+
+static i32 top_visible_window(const struct app_window *windows,
+                              u32 window_count, u32 terminal_visible) {
+    for (u32 index = window_count; index != 0; index--) {
+        if (windows[index - 1].visible) return (i32)(index - 1);
+    }
+    return terminal_visible ? -1 : -2;
+}
+
+static void dock_metrics(u32 screen_width, u32 window_count,
+                         u32 *dock_x, u32 *dock_width) {
+    u32 width = (window_count + 2) * 48 + 16;
+    u32 max_width = screen_width - 16;
+    if (width > max_width) width = max_width;
+    *dock_width = width;
+    *dock_x = (screen_width - width) / 2;
+}
+
 static void draw_desktop(u32 screen_width, u32 screen_height, u32 dock_height,
                          u32 title_height, u32 window_x, u32 window_y,
                          const struct theme_palette *theme,
                          u32 window_width, u32 window_height, u32 window_open,
-                         u32 window_visible, u32 drawer_open,
+                         u32 window_visible, struct app_window *app_windows,
+                         u32 app_window_count, i32 focused_window,
+                         u32 drawer_open,
                          u32 theme_picker_open,
                          const char *query, u32 query_length, u32 selected,
                          char log[LOG_ROWS][MAX_COLUMNS], u32 line_count,
@@ -541,17 +1103,26 @@ static void draw_desktop(u32 screen_width, u32 screen_height, u32 dock_height,
     fill_rect(0, 0, screen_width, screen_height, theme->desktop);
 
     u32 dock_y = screen_height - dock_height;
-    u32 dock_width = screen_width < 420 ? screen_width - 16 : 404;
-    u32 dock_x = (screen_width - dock_width) / 2;
+    u32 dock_width;
+    u32 dock_x;
+    dock_metrics(screen_width, app_window_count, &dock_x, &dock_width);
     fill_rect(dock_x, dock_y, dock_width, dock_height - 8, theme->dock);
 
-    u32 terminal_x = screen_width / 2 - 52;
     u32 icon_y = dock_y + 4;
+    u32 terminal_x = dock_x + 8;
     draw_app_icon(theme, USER_APP_TERMINAL, terminal_x, icon_y, 36,
                   theme->icon);
-    draw_text(terminal_x - 4, dock_y + 40, "Terminal", 8, theme->text,
-              theme->dock);
-    u32 drawer_x = screen_width / 2 + 16;
+    if (window_open && window_visible) {
+        fill_rect(terminal_x + 17, dock_y + 43, 4, 4, theme->accent);
+    }
+    for (u32 index = 0; index < app_window_count; index++) {
+        u32 icon_x = dock_x + 8 + (index + 1) * 48;
+        draw_app_icon(theme, app_windows[index].app_id, icon_x, icon_y, 36,
+                      theme->icon);
+        fill_rect(icon_x + 16, dock_y + 43, 4, 4,
+                  app_windows[index].visible ? theme->accent : theme->border);
+    }
+    u32 drawer_x = dock_x + 8 + (app_window_count + 1) * 48;
     fill_rect(drawer_x, icon_y, 36, 36, theme->title);
     for (u32 row = 0; row < 2; row++) {
         for (u32 column = 0; column < 2; column++) {
@@ -559,12 +1130,30 @@ static void draw_desktop(u32 screen_width, u32 screen_height, u32 dock_height,
                       theme->text);
         }
     }
-    draw_text(drawer_x + 4, dock_y + 40, "Apps", 4, theme->text, theme->dock);
 
-    if (window_open && window_visible) {
-        draw_terminal_window(theme, title_height, window_x, window_y,
-                             window_width, window_height, log, line_count,
-                             input, input_length);
+    if (focused_window >= 0) {
+        if (window_open && window_visible) {
+            draw_terminal_window(theme, title_height, window_x, window_y,
+                                 window_width, window_height, log, line_count,
+                                 input, input_length);
+        }
+        for (u32 index = 0; index < app_window_count; index++) {
+            if (app_windows[index].visible) {
+                draw_app_window(theme, &app_windows[index],
+                                (i32)index == focused_window);
+            }
+        }
+    } else {
+        for (u32 index = 0; index < app_window_count; index++) {
+            if (app_windows[index].visible) {
+                draw_app_window(theme, &app_windows[index], 0);
+            }
+        }
+        if (window_open && window_visible) {
+            draw_terminal_window(theme, title_height, window_x, window_y,
+                                 window_width, window_height, log, line_count,
+                                 input, input_length);
+        }
     }
 
     if (drawer_open) {
@@ -650,6 +1239,10 @@ void user_gui_main(void) {
     u32 window_visible = 1;
     u32 drawer_open = 0;
     u32 theme_picker_open = 0;
+    struct app_window app_windows[APP_WINDOW_MAX];
+    u32 app_window_count = 0;
+    i32 focused_window = -1;
+    i32 drag_target = -2;
     u32 theme_mode = saved_theme_mode;
     u32 theme_seed = saved_theme_seed;
     struct theme_palette theme;
@@ -668,8 +1261,9 @@ void user_gui_main(void) {
     i32 drag_offset_y = 0;
     draw_desktop(screen_width, screen_height, dock_height, title_height,
                  window_x, window_y, &theme, window_width, window_height,
-                 window_open, window_visible, drawer_open, theme_picker_open,
-                 query, query_length, selected_app, log, line_count, input,
+                 window_open, window_visible, app_windows, app_window_count,
+                 focused_window, drawer_open, theme_picker_open, query,
+                 query_length, selected_app, log, line_count, input,
                  input_length);
     show_cursor(mouse_x, mouse_y);
     present_frame();
@@ -750,15 +1344,30 @@ void user_gui_main(void) {
                         if (app_id == USER_APP_TERMINAL) {
                             window_open = 1;
                             window_visible = 1;
+                            focused_window = -1;
                             drawer_open = 0;
                         } else if (app_id == USER_APP_THEMES) {
                             theme_picker_open = 1;
                             drawer_open = 0;
-                        } else if (app_id == APP_COUNT + 1) {
+                        } else if (app_is_windowed(app_id)) {
+                            i32 opened = open_app_window(
+                                app_windows, &app_window_count, app_id,
+                                screen_width, screen_height, dock_height);
+                            if (opened >= 0) {
+                                focused_window = opened;
+                                drawer_open = 0;
+                            } else {
+                                static const char message[] =
+                                    "Could not open another app window.\n";
+                                append_text(log, &line_count, &log_column,
+                                            message, sizeof(message) - 1);
+                            }
+                        } else if (app_id < APP_COUNT) {
                             static const char message[] =
-                                "Unable to launch that app.\n";
-                            append_text(log, &line_count, &log_column,
-                                        message, sizeof(message) - 1);
+                                "That app is not windowed in this prototype.\n";
+                            append_text(log, &line_count, &log_column, message,
+                                        sizeof(message) - 1);
+                            drawer_open = 0;
                         }
                     }
                 }
@@ -771,77 +1380,182 @@ void user_gui_main(void) {
                 dragging = 0;
                 redraw = 1;
             } else if (clicked && mouse_y >= (i32)dock_y) {
-                u32 terminal_x = screen_width / 2 - 52;
-                u32 drawer_x = screen_width / 2 + 16;
+                u32 dock_x;
+                u32 dock_width;
+                dock_metrics(screen_width, app_window_count, &dock_x,
+                             &dock_width);
+                (void)dock_width;
+                u32 terminal_x = dock_x + 8;
+                u32 drawer_x =
+                    dock_x + 8 + (app_window_count + 1) * 48;
                 if (mouse_x >= (i32)terminal_x &&
                     mouse_x < (i32)(terminal_x + 36)) {
                     window_open = 1;
                     window_visible = 1;
+                    focused_window = -1;
                 } else if (mouse_x >= (i32)drawer_x &&
                            mouse_x < (i32)(drawer_x + 36)) {
                     drawer_open = 1;
                     query_length = 0;
                     query[0] = '\0';
                     selected_app = 0;
+                } else {
+                    for (u32 index = 0; index < app_window_count; index++) {
+                        u32 icon_x = dock_x + 8 + (index + 1) * 48;
+                        if (mouse_x >= (i32)icon_x &&
+                            mouse_x < (i32)(icon_x + 36)) {
+                            focused_window = focus_app_window(
+                                app_windows, app_window_count, index);
+                            break;
+                        }
+                    }
                 }
                 dragging = 0;
+                drag_target = -2;
                 redraw = 1;
-            } else if (clicked && window_open && window_visible &&
-                       mouse_x >= (i32)window_x &&
-                       mouse_x < (i32)(window_x + window_width) &&
-                       mouse_y >= (i32)window_y &&
-                       mouse_y < (i32)(window_y + title_height)) {
-                u32 button_y = window_y + 6;
-                u32 minimize_x = window_x + window_width - 56;
-                u32 close_x = window_x + window_width - 30;
-                if ((u32)mouse_y >= button_y && (u32)mouse_y < button_y + 20 &&
-                    (u32)mouse_x >= close_x &&
-                    (u32)mouse_x < close_x + 22) {
-                    window_open = 0;
-                    window_visible = 0;
-                    dragging = 0;
+            } else if (clicked) {
+                i32 hit_window = -1;
+                for (i32 index = (i32)app_window_count - 1; index >= 0;
+                     index--) {
+                    struct app_window *window = &app_windows[index];
+                    if (window->visible &&
+                        !(focused_window < 0 && window_open &&
+                          window_visible && mouse_x >= (i32)window_x &&
+                          mouse_x < (i32)(window_x + window_width) &&
+                          mouse_y >= (i32)window_y &&
+                          mouse_y < (i32)(window_y + window_height)) &&
+                        mouse_x >= (i32)window->x &&
+                        mouse_x < (i32)(window->x + window->width) &&
+                        mouse_y >= (i32)window->y &&
+                        mouse_y < (i32)(window->y + window->height)) {
+                        hit_window = index;
+                        break;
+                    }
+                }
+                if (hit_window >= 0) {
+                    focused_window = focus_app_window(
+                        app_windows, app_window_count, (u32)hit_window);
+                    struct app_window *window =
+                        &app_windows[focused_window];
+                    u32 minimize_x = window->x + window->width - 56;
+                    u32 close_x = window->x + window->width - 30;
+                    u32 button_y = window->y + 6;
+                    if ((u32)mouse_y >= button_y &&
+                        (u32)mouse_y < button_y + 20 &&
+                        (u32)mouse_x >= close_x &&
+                        (u32)mouse_x < close_x + 22) {
+                        close_app_window(app_windows, &app_window_count,
+                                         (u32)focused_window);
+                        focused_window = top_visible_window(
+                            app_windows, app_window_count,
+                            window_open && window_visible);
+                    } else if ((u32)mouse_y >= button_y &&
+                               (u32)mouse_y < button_y + 20 &&
+                               (u32)mouse_x >= minimize_x &&
+                               (u32)mouse_x < minimize_x + 22) {
+                        window->visible = 0;
+                        focused_window = top_visible_window(
+                            app_windows, app_window_count,
+                            window_open && window_visible);
+                    } else if (mouse_y <
+                               (i32)(window->y + APP_WINDOW_TITLE_HEIGHT)) {
+                        dragging = 1;
+                        drag_target = focused_window;
+                        drag_offset_x = mouse_x - (i32)window->x;
+                        drag_offset_y = mouse_y - (i32)window->y;
+                    }
                     redraw = 1;
-                } else if ((u32)mouse_y >= button_y &&
-                           (u32)mouse_y < button_y + 20 &&
-                           (u32)mouse_x >= minimize_x &&
-                           (u32)mouse_x < minimize_x + 22) {
-                    window_visible = 0;
-                    dragging = 0;
+                } else if (window_open && window_visible &&
+                           mouse_x >= (i32)window_x &&
+                           mouse_x < (i32)(window_x + window_width) &&
+                           mouse_y >= (i32)window_y &&
+                           mouse_y < (i32)(window_y + window_height)) {
+                    focused_window = -1;
+                    if (mouse_y < (i32)(window_y + title_height)) {
+                        u32 button_y = window_y + 6;
+                        u32 minimize_x = window_x + window_width - 56;
+                        u32 close_x = window_x + window_width - 30;
+                        if ((u32)mouse_y >= button_y &&
+                            (u32)mouse_y < button_y + 20 &&
+                            (u32)mouse_x >= close_x &&
+                            (u32)mouse_x < close_x + 22) {
+                            window_open = 0;
+                            window_visible = 0;
+                            focused_window = top_visible_window(
+                                app_windows, app_window_count, 0);
+                        } else if ((u32)mouse_y >= button_y &&
+                                   (u32)mouse_y < button_y + 20 &&
+                                   (u32)mouse_x >= minimize_x &&
+                                   (u32)mouse_x < minimize_x + 22) {
+                            window_visible = 0;
+                            focused_window = top_visible_window(
+                                app_windows, app_window_count, 0);
+                        } else {
+                            dragging = 1;
+                            drag_target = -1;
+                            drag_offset_x = mouse_x - (i32)window_x;
+                            drag_offset_y = mouse_y - (i32)window_y;
+                        }
+                    }
                     redraw = 1;
                 } else {
-                    dragging = 1;
-                    drag_offset_x = mouse_x - (i32)window_x;
-                    drag_offset_y = mouse_y - (i32)window_y;
+                    dragging = 0;
+                    drag_target = -2;
                 }
             }
 
             if (dragging && button_down) {
                 i32 next_x = mouse_x - drag_offset_x;
                 i32 next_y = mouse_y - drag_offset_y;
-                i32 max_x = (i32)(screen_width - window_width);
-                i32 max_y =
-                    (i32)(screen_height - dock_height - window_height - 8);
+                u32 target_width = window_width;
+                u32 target_height = window_height;
+                u32 *target_x = &window_x;
+                u32 *target_y = &window_y;
+                if (drag_target >= 0 &&
+                    (u32)drag_target < app_window_count) {
+                    target_width = app_windows[drag_target].width;
+                    target_height = app_windows[drag_target].height;
+                    target_x = &app_windows[drag_target].x;
+                    target_y = &app_windows[drag_target].y;
+                }
+                i32 max_x = (i32)(screen_width - target_width);
+                i32 max_y = (i32)(screen_height - dock_height -
+                                  target_height - 8);
                 if (next_x < 0) next_x = 0;
                 if (next_x > max_x) next_x = max_x;
                 if (next_y < 0) next_y = 0;
                 if (next_y > max_y) next_y = max_y;
-                if ((u32)next_x != window_x || (u32)next_y != window_y) {
-                    window_x = (u32)next_x;
-                    window_y = (u32)next_y;
+                if ((u32)next_x != *target_x || (u32)next_y != *target_y) {
+                    *target_x = (u32)next_x;
+                    *target_y = (u32)next_y;
                     window_moved = 1;
+                    redraw = 1;
                 }
             }
             if (!button_down) {
                 drag_finished = dragging;
+                if (dragging && drag_target >= 0) {
+                    redraw = 1;
+                }
                 dragging = 0;
+                drag_target = -2;
             }
             left_button_down = button_down;
         }
 
         u64 key = syscall6(USER_SYSCALL_KEY_EVENT, 0, 0, 0, 0, 0, 0);
-        if ((key & USER_EVENT_AVAILABLE) && (key & USER_KEY_PRESSED)) {
-            char character = (char)((key >> 16) & 0xFF);
-            u32 scancode = (u32)(key >> USER_KEY_SCANCODE_SHIFT) & 0xFF;
+        u32 key_pressed = (key & USER_EVENT_AVAILABLE) &&
+                          (key & USER_KEY_PRESSED);
+        char character = (char)((key >> 16) & 0xFF);
+        u32 scancode = (u32)(key >> USER_KEY_SCANCODE_SHIFT) & 0xFF;
+        u32 key_extended = (key & USER_KEY_EXTENDED) != 0;
+        if (update_app_windows(
+                app_windows, app_window_count, focused_window, scancode,
+                character, key_pressed && !drawer_open && !theme_picker_open,
+                key_extended)) {
+            redraw = 1;
+        }
+        if (key_pressed) {
             if (theme_picker_open) {
                 if (character == '1') {
                     theme_mode = 0;
@@ -874,15 +1588,30 @@ void user_gui_main(void) {
                     if (app_id == USER_APP_TERMINAL) {
                         window_open = 1;
                         window_visible = 1;
+                        focused_window = -1;
                         drawer_open = 0;
                     } else if (app_id == USER_APP_THEMES) {
                         theme_picker_open = 1;
                         drawer_open = 0;
-                    } else if (app_id == APP_COUNT + 1) {
+                    } else if (app_is_windowed(app_id)) {
+                        i32 opened = open_app_window(
+                            app_windows, &app_window_count, app_id,
+                            screen_width, screen_height, dock_height);
+                        if (opened >= 0) {
+                            focused_window = opened;
+                            drawer_open = 0;
+                        } else {
+                            static const char message[] =
+                                "Could not open another app window.\n";
+                            append_text(log, &line_count, &log_column,
+                                        message, sizeof(message) - 1);
+                        }
+                    } else if (app_id < APP_COUNT) {
                         static const char message[] =
-                            "Unable to launch that app.\n";
+                            "That app is not windowed in this prototype.\n";
                         append_text(log, &line_count, &log_column, message,
                                     sizeof(message) - 1);
+                        drawer_open = 0;
                     }
                     redraw = 1;
                 } else if (character == '\b' && query_length != 0) {
@@ -933,7 +1662,15 @@ void user_gui_main(void) {
                 query[0] = '\0';
                 selected_app = 0;
                 redraw = 1;
-            } else if (!(key & USER_KEY_EXTENDED) && window_open &&
+            } else if (focused_window >= 0 && character == 27) {
+                close_app_window(app_windows, &app_window_count,
+                                 (u32)focused_window);
+                focused_window = top_visible_window(
+                    app_windows, app_window_count,
+                    window_open && window_visible);
+                redraw = 1;
+            } else if (focused_window == -1 &&
+                       !(key & USER_KEY_EXTENDED) && window_open &&
                        window_visible && character == '\n') {
                 append_text(log, &line_count, &log_column, "> ", 2);
                 append_text(log, &line_count, &log_column, input,
@@ -983,7 +1720,39 @@ void user_gui_main(void) {
                     u64 output_length = syscall6(
                         USER_SYSCALL_SHELL_COMMAND, (u64)input,
                         (u64)response, sizeof(response), 0, 0, 0);
-                    if (output_length > sizeof(response)) {
+                    if (output_length == (u64)-1) {
+                        static const char message[] =
+                            "Command failed.\n";
+                        append_text(log, &line_count, &log_column, message,
+                                    sizeof(message) - 1);
+                        output_length = 0;
+                    } else if (output_length & USER_GUI_APP_LAUNCH_MARKER) {
+                        u32 app_id =
+                            (u32)(output_length & ~USER_GUI_APP_LAUNCH_MARKER);
+                        if (app_is_windowed(app_id)) {
+                            i32 opened = open_app_window(
+                                app_windows, &app_window_count, app_id,
+                                screen_width, screen_height, dock_height);
+                            if (opened >= 0) {
+                                focused_window = opened;
+                                static const char message[] =
+                                    "Launching app in the desktop.\n";
+                                append_text(log, &line_count, &log_column,
+                                            message, sizeof(message) - 1);
+                            } else {
+                                static const char message[] =
+                                    "Could not open another app window.\n";
+                                append_text(log, &line_count, &log_column,
+                                            message, sizeof(message) - 1);
+                            }
+                        } else {
+                            static const char message[] =
+                                "That app is not windowed in this prototype.\n";
+                            append_text(log, &line_count, &log_column, message,
+                                        sizeof(message) - 1);
+                        }
+                        output_length = 0;
+                    } else if (output_length > sizeof(response)) {
                         output_length = sizeof(response);
                     }
                     append_text(log, &line_count, &log_column, response,
@@ -992,12 +1761,14 @@ void user_gui_main(void) {
                 input_length = 0;
                 input[0] = '\0';
                 redraw = 1;
-            } else if (!(key & USER_KEY_EXTENDED) && window_open &&
+            } else if (focused_window == -1 &&
+                       !(key & USER_KEY_EXTENDED) && window_open &&
                        window_visible && character == '\b' &&
                        input_length != 0) {
                 input[--input_length] = '\0';
                 redraw = 1;
-            } else if (!(key & USER_KEY_EXTENDED) && window_open &&
+            } else if (focused_window == -1 &&
+                       !(key & USER_KEY_EXTENDED) && window_open &&
                        window_visible && character >= 32 && character <= 126 &&
                        input_length + 1 < MAX_INPUT) {
                 input[input_length++] = character;
@@ -1011,6 +1782,7 @@ void user_gui_main(void) {
             draw_desktop(screen_width, screen_height, dock_height, title_height,
                          window_x, window_y, &theme, window_width,
                          window_height, window_open, window_visible,
+                         app_windows, app_window_count, focused_window,
                          drawer_open, theme_picker_open, query, query_length,
                          selected_app, log, line_count, input, input_length);
         } else if (window_moved || drag_finished) {

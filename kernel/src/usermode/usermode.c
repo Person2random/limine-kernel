@@ -727,7 +727,8 @@ void user_mode_syscall(struct interrupt_frame *frame) {
                 ((char *)output_pointer)[index] = output[index];
             }
             if (shell_gui_app_pending()) {
-                frame->exception = USER_FRAME_EXIT;
+                uint32_t app_id = shell_take_gui_app_request();
+                frame->rax = USER_GUI_APP_LAUNCH_MARKER | app_id;
                 return;
             }
             frame->rax = output_length;
@@ -735,7 +736,8 @@ void user_mode_syscall(struct interrupt_frame *frame) {
         }
         case USER_SYSCALL_LAUNCH_APP:
             if (shell_request_gui_app(frame->rdi)) {
-                frame->exception = USER_FRAME_EXIT;
+                uint32_t app_id = shell_take_gui_app_request();
+                frame->rax = USER_GUI_APP_LAUNCH_MARKER | app_id;
             } else {
                 frame->rax = UINT64_MAX;
             }

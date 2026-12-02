@@ -174,6 +174,22 @@ static bool parse_run_app(const char *command, const char *app) {
     return string_equals(command + sizeof(prefix) - 1, app);
 }
 
+static uint32_t gui_app_for_command(const char *command) {
+    if (parse_run_app(command, "snake")) return USER_APP_SNAKE;
+    if (parse_run_app(command, "pong")) return USER_APP_PONG;
+    if (parse_run_app(command, "tetris")) return USER_APP_TETRIS;
+    if (parse_run_app(command, "3d")) return USER_APP_3D;
+    if (parse_run_app(command, "keyboard")) return USER_APP_KEYBOARD;
+    if (parse_run_app(command, "editor")) return USER_APP_EDITOR;
+    if (parse_run_app(command, "fastfetch") ||
+        parse_run_app(command, "neofetch")) return USER_APP_FASTFETCH;
+    if (parse_run_app(command, "particles")) return USER_APP_PARTICLE;
+    if (parse_run_app(command, "life")) return USER_APP_LIFE;
+    if (parse_run_app(command, "physics")) return USER_APP_PHYSICS;
+    if (parse_run_app(command, "calculator")) return USER_APP_CALCULATOR;
+    return UINT32_MAX;
+}
+
 bool shell_request_gui_app(uint64_t app_id) {
     if (gui_requested_app != 0 || app_id < USER_APP_SNAKE ||
         app_id > USER_APP_DOOM ||
@@ -731,7 +747,14 @@ static void execute_command(void) {
                 parse_run_app(input, "life") ||
                 parse_run_app(input, "physics") ||
                 parse_run_app(input, "calculator"))) {
-        write_output("Interactive apps cannot be launched from the userspace GUI terminal.\n");
+        uint32_t app_id = gui_app_for_command(input);
+        if (app_id == UINT32_MAX) {
+            write_output("The GUI desktop is already running.\n");
+        } else if (shell_request_gui_app(app_id)) {
+            write_output("Launching app in the desktop.\n");
+        } else {
+            write_output("Unable to launch that app from the GUI terminal.\n");
+        }
     } else if (parse_run_app(input, "snake")) {
         render_shell();
         snake_run();
