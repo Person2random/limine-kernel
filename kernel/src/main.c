@@ -97,7 +97,7 @@ void kmain(void) {
 		memset(mem,0,16);
 		for(size_t i = 0; i < 16; i++){
 			if(mem[i] != 0){
-				kernel_panic("The kernel allocator is broken");
+				kernel_panic("The kernel allocator is broken",0x4);
 			}
 		}
 		kfree((void*)mem);
