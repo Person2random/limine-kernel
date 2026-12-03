@@ -13,5 +13,4 @@ From an MSYS2 shell, use an MSYS-style path for Windows drives (for example, `C:
 ```sh
 make DOOM_WAD=/c/path/to/DOOM1.WAD
 ```
-
 Replace the example path with the location of your own IWAD. Without `DOOM_WAD`, the OS still builds, but Doom is unavailable.

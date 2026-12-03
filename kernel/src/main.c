@@ -76,11 +76,12 @@ void kmain(void) {
 	init_tsc();
 	print("TSC timer init\n");
 	if (!ps2_keyboard_init()) {
-		kernel_panic("Failed to initalize PS/2 keyboard driver",0x3);
+		print("PS/2 keyboard unavailable; continuing without keyboard input\n");
+	} else {
+		print("PS/2 keyboard IRQ ready\n");
 	}
-	print("PS/2 keyboard IRQ ready\n");
 	if (!ps2_mouse_init()) {
-		print("PS/2 mouse unavailable; keyboard controls still work\n");
+		print("PS/2 mouse unavailable\n");
 	} else {
 		print("PS/2 mouse IRQ ready\n");
 	}
