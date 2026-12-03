@@ -27,7 +27,7 @@ void valloc_dump();
 void valloc_init();
 valloc_range *new_range_descriptor();
 void *valloc(size_t pages);
-void vfree(void *ptr);
+uint64_t vfree(void *ptr);
 ;
 ;
 ;

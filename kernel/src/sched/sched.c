@@ -56,6 +56,7 @@ struct thread* thread_create(void (*entry)(void),uint64_t cr3, bool isuser, uint
 	uint64_t phys = pmm_alloc_page();
 	if(!phys)
 		return NULL;
+
 	uint8_t* base = (uint8_t*)(phys+HHDM_OFFSET);
 	struct thread* t = (struct thread*)(base +KSTACK_SIZE -sizeof(struct thread));
 	memset(t, 0, sizeof(struct thread));

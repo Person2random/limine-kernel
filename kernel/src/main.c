@@ -21,6 +21,7 @@
 #include "./keyboard/keyboard.h"
 #include "./mouse/mouse.h"
 #include "./shell/shell.h"
+#include "kmalloc/kmalloc.h"
 // Set the base revision to 6, this is recommended as this is the latest
 // base revision described by the Limine boot protocol specification.
 // See specification for further info.
@@ -90,7 +91,17 @@ void kmain(void) {
 	if(rust_test() != 0xDEADBEEF){
 		kernel_panic("Interop with other language(s) is unsafe",0x2);
 	}
-
+	//I wrapped this in its own scope because the name mem is a common name, to avoid variable naming collisions
+	{
+		char* mem = (char*)kmalloc(16);
+		memset(mem,0,16);
+		for(size_t i = 0; i < 16; i++){
+			if(mem[i] != 0){
+				kernel_panic("The kernel allocator is broken");
+			}
+		}
+		kfree((void*)mem);
+	}
 	print("Done\n");
 	shell_run();
 	hcf();
