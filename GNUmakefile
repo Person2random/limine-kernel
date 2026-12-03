@@ -15,6 +15,7 @@ QEMUFLAGS := -m 2G -monitor stdio -enable-kvm -cpu host \
 #    -no-reboot -no-shutdown
 
 override IMAGE_NAME := tung-tung-larp-os-$(ARCH)
+DOOM_WAD ?=
 
 # Toolchain for building the 'limine' executable for the host.
 HOST_CC := cc
@@ -22,6 +23,11 @@ HOST_CFLAGS := -g -O2 -pipe
 HOST_CPPFLAGS :=
 HOST_LDFLAGS :=
 HOST_LIBS :=
+
+LIMINE := ./limine-binary/limine
+ifneq ($(filter MSYS% MINGW% CYGWIN%,$(shell uname -s)),)
+	LIMINE := ./limine-binary/limine-tool-windows-x86/limine.exe
+endif
 
 .PHONY: all
 all: $(IMAGE_NAME).iso
@@ -171,6 +177,11 @@ $(IMAGE_NAME).iso: limine-binary/limine kernel
 	cp -v kernel/bin-$(ARCH)/kernel iso_root/boot/
 	mkdir -p iso_root/boot/limine
 	cp -v limine.conf iso_root/boot/limine/
+ifneq ($(strip $(DOOM_WAD)),)
+	test -f "$(DOOM_WAD)" || { echo "DOOM_WAD not found: $(DOOM_WAD)"; exit 1; }
+	cp -v "$(DOOM_WAD)" iso_root/boot/doom1.wad
+	printf '    module_path: boot():/boot/doom1.wad\n' >> iso_root/boot/limine/limine.conf
+endif
 	mkdir -p iso_root/EFI/BOOT
 ifeq ($(ARCH),x86_64)
 	cp -v limine-binary/limine-bios.sys limine-binary/limine-bios-cd.bin limine-binary/limine-uefi-cd.bin iso_root/boot/limine/
@@ -181,7 +192,7 @@ ifeq ($(ARCH),x86_64)
 		-apm-block-size 2048 --efi-boot boot/limine/limine-uefi-cd.bin \
 		-efi-boot-part --efi-boot-image --protective-msdos-label \
 		iso_root -o $(IMAGE_NAME).iso
-	./limine-binary/limine bios-install $(IMAGE_NAME).iso
+	$(LIMINE) bios-install $(IMAGE_NAME).iso
 endif
 ifeq ($(ARCH),aarch64)
 	cp -v limine-binary/limine-uefi-cd.bin iso_root/boot/limine/
@@ -212,12 +223,16 @@ ifeq ($(ARCH),loongarch64)
 endif
 	rm -rf iso_root
 
+ifneq ($(strip $(DOOM_WAD)),)
+$(IMAGE_NAME).iso: $(DOOM_WAD)
+endif
+
 $(IMAGE_NAME).hdd: limine-binary/limine kernel
 	rm -f $(IMAGE_NAME).hdd
 	dd if=/dev/zero bs=1M count=0 seek=64 of=$(IMAGE_NAME).hdd
 ifeq ($(ARCH),x86_64)
 	PATH=$$PATH:/usr/sbin:/sbin sgdisk $(IMAGE_NAME).hdd -n 1:2048 -t 1:ef00 -m 1
-	./limine-binary/limine bios-install $(IMAGE_NAME).hdd
+	$(LIMINE) bios-install $(IMAGE_NAME).hdd
 else
 	PATH=$$PATH:/usr/sbin:/sbin sgdisk $(IMAGE_NAME).hdd -n 1:2048 -t 1:ef00
 endif

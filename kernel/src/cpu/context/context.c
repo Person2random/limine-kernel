@@ -6,10 +6,16 @@ void test_thread(void){
   }
 }
 
-extern void ring0_context_switch(struct thread_context* context);
-void context_switch(struct thread_context* context,uint8_t ring){
-  if(ring == 0){
-    ring0_context_switch(context);
+
+extern void ring0_context_switch(struct thread_context* context)
+    __attribute__((noreturn));
+extern void ring3_context_switch(struct thread_context* context)
+    __attribute__((noreturn));
+void context_switch(struct thread_context* context) {
+  if((context->cs & 3) == 3){
+    ring3_context_switch(context);
   }
-  
+  else {
+	  ring0_context_switch(context);
+  }
 }

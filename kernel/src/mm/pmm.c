@@ -4,11 +4,13 @@
 #include "../terminal/terminal.h"
 #include <stdint.h>
 #include <stdbool.h>
+#include "../sys/panic.h"
 extern uint8_t _kernel_size[];
 uint8_t* bitmap;
 uint64_t bitmap_size;
 uint64_t KbasePhys;
 uint64_t KbaseVirt;
+static uint64_t usable_memory_bytes;
 void pmm_mark(uint64_t frame, bool used){
   if(used) bitmap[frame/8] |= (1 << (frame % 8 ));
   else bitmap[frame/8] &= ~(1 << (frame % 8));
@@ -38,16 +40,25 @@ uint64_t pmm_get_max_addr_phys(){
   return highest_address;
 }
 
+uint64_t pmm_get_usable_memory_bytes(void) {
+  return usable_memory_bytes;
+}
+
 void init_pmm(void) {
   KbasePhys = executable_address_request.response->physical_base;
   KbaseVirt =  executable_address_request.response->virtual_base;
   uint64_t hhdm_offset = hhdm_request.response->offset;
   uint64_t entry_count = memmap_request.response->entry_count;
   uint64_t highest_address = 0;
+  usable_memory_bytes = 0;
   struct limine_memmap_entry **entries = memmap_request.response ->entries;
   for(uint64_t i = 0; i < entry_count;i++){
     struct limine_memmap_entry *entry = entries[i];
     if(entry->type != LIMINE_MEMMAP_USABLE) continue;
+    if (UINT64_MAX - usable_memory_bytes < entry->length)
+      usable_memory_bytes = UINT64_MAX;
+    else
+      usable_memory_bytes += entry->length;
     uint64_t high_address = entry->base + entry->length;
     if (high_address > highest_address)
       highest_address = high_address;
@@ -61,17 +72,22 @@ void init_pmm(void) {
   debug_print("Finding entry for bitmap...");
   for(uint64_t i = 0; i < entry_count; i++){
     struct limine_memmap_entry *entry = entries[i];
-    if(entry->type ==LIMINE_MEMMAP_USABLE &&entry->length >= bitmap_size && entry->base >= 0x200000 ){
-      bitmap = (uint8_t*)(entry->base+hhdm_offset);
-      char buf[32];
+    if (entry->type != LIMINE_MEMMAP_USABLE ||
+        entry->length > UINT64_MAX - entry->base) continue;
 
-      break;
-    }
+    uint64_t region_end = entry->base + entry->length;
+    uint64_t candidate = entry->base < 0x200000 ? 0x200000 : entry->base;
+    if (candidate > UINT64_MAX - 4095) continue;
+    candidate = (candidate + 4095) & ~4095ULL;
+    if (candidate > region_end || bitmap_size > region_end - candidate ||
+        candidate > UINT64_MAX - hhdm_offset) continue;
+
+    bitmap = (uint8_t *)(candidate + hhdm_offset);
+    break;
   }
 
   if(bitmap == NULL){
-    debug_print("Problem occured while init pmm");
-    __asm__ volatile("sti;hlt"); //In place of a panic function, Replace later
+  	kernel_panic("Apparently your memory is SO destroyed you dont have enough space for a bitmap",0x1);
   }
   memset((void*)bitmap, 0xFF, bitmap_size); //set to bitmap_size instead of 1024^2
   for(uint64_t i = 0; i < entry_count; i++){
@@ -98,6 +114,36 @@ uint64_t pmm_alloc_page(void){
           return frame * 4096;
         }
       }
+    }
+  }
+  return 0;
+}
+
+uint64_t pmm_alloc_contiguous_pages(uint64_t page_count) {
+  if (page_count == 0 || page_count > bitmap_size * 8) {
+    return 0;
+  }
+
+  uint64_t run_start = 0;
+  uint64_t run_length = 0;
+  uint64_t frame_count = bitmap_size * 8;
+  for (uint64_t frame = 0; frame < frame_count; frame++) {
+    bool used = (bitmap[frame / 8] & (1U << (frame % 8))) != 0;
+    if (used) {
+      run_length = 0;
+      continue;
+    }
+
+    if (run_length == 0) {
+      run_start = frame;
+    }
+    run_length++;
+    if (run_length == page_count) {
+      for (uint64_t allocated = run_start;
+           allocated < run_start + page_count; allocated++) {
+        pmm_mark(allocated, true);
+      }
+      return run_start * 4096;
     }
   }
   return 0;
