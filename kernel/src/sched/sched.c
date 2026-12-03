@@ -6,6 +6,7 @@
 #include "requests/requests.h"
 #include "mm/vmm.h"
 #include "usermode/usermode.h"
+#include "kmalloc/kmalloc.h"
 
 _Static_assert(offsetof(struct thread_context, rip) == 120,
                "thread context register offsets must match switch.s");
@@ -52,12 +53,14 @@ void sched_add_thread(struct thread* t) {
 }
 
 struct thread* thread_create(void (*entry)(void),uint64_t cr3, bool isuser, uint64_t user_rsp){
-	const uint64_t HHDM_OFFSET = hhdm_request.response->offset;
-	uint64_t phys = pmm_alloc_page();
-	if(!phys)
-		return NULL;
+	void* kstack = kmalloc(KSTACK_SIZE);
 
-	uint8_t* base = (uint8_t*)(phys+HHDM_OFFSET);
+	uint64_t phys = vmm_get_phys((uint64_t)kstack,0);
+	if(!phys){
+		kfree(kstack);
+		return NULL;
+	}
+	uint8_t* base = (uint8_t*)(kstack);
 	struct thread* t = (struct thread*)(base +KSTACK_SIZE -sizeof(struct thread));
 	memset(t, 0, sizeof(struct thread));
 	t->kstack_base = base;

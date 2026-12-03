@@ -9,7 +9,7 @@ enum exec_state {
 	TERMINATED,
 };
 ///The amount of physical memory to allocate each time when spawning a new thread for its kernel stack
-#define KSTACK_SIZE 4096 
+#define KSTACK_SIZE 16384 
 
 struct thread {
 	struct thread_context context;
