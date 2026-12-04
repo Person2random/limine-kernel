@@ -23,6 +23,8 @@
 #include "./shell/shell.h"
 #include "kmalloc/kmalloc.h"
 #include "kstd/memory.h"
+#include "timer/timer.h"
+#include "sched/sched.h"
 // Set the base revision to 6, this is recommended as this is the latest
 // base revision described by the Limine boot protocol specification.
 // See specification for further info.
@@ -104,8 +106,8 @@ void kmain(void) {
 		kfree((void*)mem);
 	}
 	print("Done\n");
-	shell_run();
-	hcf();
+	sched_init();
+	sched_start();
 
 
 }

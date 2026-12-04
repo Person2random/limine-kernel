@@ -7,6 +7,7 @@
 #include "mm/vmm.h"
 #include "usermode/usermode.h"
 #include "kmalloc/kmalloc.h"
+#include "timer/timer.h"
 #include "kstd/memory.h"
 
 _Static_assert(offsetof(struct thread_context, rip) == 120,
@@ -23,6 +24,7 @@ _Static_assert(sizeof(struct interrupt_frame) == 176,
                "interrupt frame size must match stub.asm");
 
 void sleep_thread(void){
+	print("yooo\n");
 	for(;;)
 		__asm__ volatile("sti;hlt");
 
@@ -49,7 +51,6 @@ void sched_add_thread(struct thread* t) {
         anchor->next->prev = t;
         anchor->next = t;
     }
-
     asm volatile("sti");
 }
 
@@ -89,6 +90,23 @@ struct thread* thread_create(void (*entry)(void),uint64_t cr3, bool isuser, uint
 }
 void sched_init(void) {
     idle_thread = thread_create(sleep_thread, read_cr3(), false, 0);
+    sched_add_thread(idle_thread);
+}
+void sched_start(void){
+	struct thread* first = thread_list;
+	if (!first) {
+		for (;;) {
+			__asm__ volatile("sti; hlt" ::: "memory");
+		}
+	}
+
+	first->execution_state = RUNNING;
+	first->quantum_end_tick = ticks + 5;
+	current_thread = first;
+	gdt_set_rsp0(first->kstack_top);
+	__asm__ volatile("movq %0, %%cr3" : : "r"((uint64_t)first->cr3) : "memory");
+	timer_schedule(10);
+	context_switch(&(first->context));
 }
 
 static void save_interrupted_context(struct thread_context* context,
@@ -169,6 +187,7 @@ void sched_tick(struct interrupt_frame* frame) {
 
     gdt_set_rsp0(next->kstack_top);
     __asm__ volatile("movq %0, %%cr3" : : "r"((uint64_t)next->cr3) : "memory");
+    timer_schedule(10);
     context_switch(&(next->context));
 }
 

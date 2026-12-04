@@ -1,6 +1,7 @@
 #ifndef SCHED_H
 #define SCHED_H
 #include "cpu/context/context.h"
+#include <stdbool.h>
 enum exec_state {
 	READY,
 	RUNNING,
@@ -28,6 +29,12 @@ struct thread {
 
 struct interrupt_frame;
 void sched_tick(struct interrupt_frame* frame);
+void sched_init(void);
+void sched_start(void) __attribute__((noreturn));
+struct thread* thread_create(void (*entry)(void),uint64_t cr3, bool isuser, uint64_t user_rsp);
+void sched_add_thread(struct thread* t);
+;
+;
 ;
 ;
 ;

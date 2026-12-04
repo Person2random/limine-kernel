@@ -18,19 +18,23 @@ void lapic_timer_handler(void) {
 __attribute__((noreturn))
 	void exception_handler(struct interrupt_frame* frame){
 		char buf[32];
-		debug_print("Ouu shi we got an exception");
+		debug_print("Ouu shi we got an exception\n");
 		int_to_base_string(frame->exception, buf,16);
 		debug_terminal_write("Exception: ");
 		debug_print(buf);
+		debug_print("\n");
 		int_to_base_string(frame->error_code, buf,16);
 		debug_terminal_write("Error code: ");
 		debug_print(buf);
+		debug_print("\n");
 		int_to_base_string(frame->rip, buf,16);
 		debug_terminal_write("RIP: ");
 		debug_print(buf);
+		debug_print("\n");
 		int_to_base_string(frame->cs, buf,16);
 		debug_terminal_write("CS: ");
 		debug_print(buf);
+		debug_print("\n");
 		__asm__ volatile("cli;hlt");
 		while(1);
 	}
