@@ -139,6 +139,11 @@ fn flush_output_buffer() -> bool {
 
 #[no_mangle]
 pub extern "C" fn ps2_keyboard_init() -> bool {
+    // An absent 8042 commonly reads as all ones on modern bare-metal systems.
+    if unsafe { inb(STATUS_PORT) } == 0xFF {
+        return false;
+    }
+
     unsafe {
         outb(PIC1_DATA, 0xFF);
         outb(PIC2_DATA, 0xFF);
