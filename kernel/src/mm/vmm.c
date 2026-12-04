@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "../requests/requests.h"
 #include "./pmm.h"
+#include "../kstd/memory.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include "vmm.h"

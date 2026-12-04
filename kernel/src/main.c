@@ -22,6 +22,7 @@
 #include "./mouse/mouse.h"
 #include "./shell/shell.h"
 #include "kmalloc/kmalloc.h"
+#include "kstd/memory.h"
 // Set the base revision to 6, this is recommended as this is the latest
 // base revision described by the Limine boot protocol specification.
 // See specification for further info.

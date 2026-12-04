@@ -4,7 +4,7 @@
 #include "../graphics/graphics.h"
 #include "../keyboard/keyboard.h"
 #include "../kstd/kstd.h"
-#include "../memory.h"
+#include "../kstd/memory.h"
 #include "../mm/pmm.h"
 #include "../mm/vmm.h"
 #include "../mouse/mouse.h"

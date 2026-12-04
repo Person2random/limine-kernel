@@ -7,6 +7,7 @@
 #include "mm/vmm.h"
 #include "usermode/usermode.h"
 #include "kmalloc/kmalloc.h"
+#include "kstd/memory.h"
 
 _Static_assert(offsetof(struct thread_context, rip) == 120,
                "thread context register offsets must match switch.s");
