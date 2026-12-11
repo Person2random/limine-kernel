@@ -26,7 +26,9 @@ void free_file_buffer(struct file_buffer* fbuf){
 
 struct file_handle* create_file_handle(struct file_buffer* fbuf,enum file_role role,uint64_t owner_tid){
 	struct file_handle* fh = (struct file_handle*)kmalloc(sizeof(struct file_handle));
-
+	if(fh == NULL){
+		return NULL;
+	}
 	fh->file_buf = fbuf;
 	fh->owner_tid = owner_tid;
 	fh->role = role;
