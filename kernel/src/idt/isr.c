@@ -6,8 +6,8 @@
 #include "../timer/timer.h"
 #include "../mouse/mouse.h"
 #include "sched/sched.h"
-#include "../usermode/usermode.h"
 #include <stdint.h>
+#include "idt.h"
 extern void ps2_keyboard_irq(void);
 extern void ps2_mouse_irq(void);
 
@@ -65,17 +65,9 @@ void pf_handler(struct interrupt_frame* frame) {
 }
 void interrupt_handler(struct interrupt_frame* frame){
 	if(frame->exception == 14){
-		if (frame->cs & 3) {
-			user_mode_abort(frame);
-			return;
-		}
 		pf_handler(frame);
 	}
 	if(frame->exception < 32){
-		if (frame->cs & 3) {
-			user_mode_abort(frame);
-			return;
-		}
 		exception_handler(frame);
 	}
 	switch (frame->exception) {
@@ -94,9 +86,6 @@ void interrupt_handler(struct interrupt_frame* frame){
 		case 76:
 			ps2_mouse_irq();
 			lapic_eoi();
-			break;
-		case 128:
-			user_mode_syscall(frame);
 			break;
 	}
 	return;

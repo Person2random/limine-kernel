@@ -5,11 +5,12 @@
 #include <stdbool.h>
 #include "requests/requests.h"
 #include "mm/vmm.h"
-#include "usermode/usermode.h"
 #include "kmalloc/kmalloc.h"
 #include "timer/timer.h"
 #include "kstd/memory.h"
 #include "terminal/terminal.h"
+#include "idt/idt.h"
+
 _Static_assert(offsetof(struct thread_context, rip) == 120,
 		"thread context register offsets must match switch.s");
 _Static_assert(offsetof(struct thread_context, rsp) == 144,

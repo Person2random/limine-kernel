@@ -172,21 +172,6 @@ user_enter:
     push qword 0x1B
     push rdi
     iretq
-
-section .userdemo progbits alloc exec nowrite align=4096
-global user_demo_start
-global user_demo_end
-user_demo_start:
-    incbin "bin-x86_64/user_gui.bin"
-user_demo_end:
-
-section .userdoom progbits alloc exec nowrite align=4096
-global user_doom_start
-global user_doom_end
-user_doom_start:
-    incbin "bin-x86_64/user_doom.bin"
-user_doom_end:
-
 section .bss
 align 8
 global user_saved_rsp

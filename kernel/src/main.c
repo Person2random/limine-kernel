@@ -20,7 +20,6 @@
 #include "./cpu/context/context.h"
 #include "./keyboard/keyboard.h"
 #include "./mouse/mouse.h"
-#include "./shell/shell.h"
 #include "kmalloc/kmalloc.h"
 #include "kstd/memory.h"
 #include "timer/timer.h"
@@ -108,6 +107,4 @@ void kmain(void) {
 	print("Done\n");
 	sched_init();
 	sched_start();
-
-
 }
