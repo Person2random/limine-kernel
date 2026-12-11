@@ -1,4 +1,5 @@
 #include "valloc.h"
+#include "../../kstd/memory.h"
 #include "../../kstd/kstd.h"
 #include "../../requests/requests.h"
 #include "../../terminal/terminal.h"

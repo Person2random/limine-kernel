@@ -16,6 +16,7 @@ struct thread_context {
     uint64_t ss;
 };
 void context_switch(struct thread_context* context) __attribute__((noreturn));
+void context_start(struct thread_context* context) __attribute__((noreturn));
 void test_thread(void);
 ;
 ;

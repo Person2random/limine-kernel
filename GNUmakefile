@@ -7,7 +7,8 @@ ARCH := x86_64
 # Default user QEMU flags. These are appended to the QEMU command calls.
 QEMUFLAGS := -m 2G -monitor stdio -enable-kvm -cpu host \
     -d int,guest_errors,cpu_reset -D qemu.log \
-    -no-reboot -no-shutdown
+    -no-reboot -no-shutdown \
+	  
 
 #test flags
 #QEMUFLAGS := -m 2G -monitor stdio -accel tcg -cpu max \

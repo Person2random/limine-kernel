@@ -1,5 +1,5 @@
 #include "../kstd/kstd.h"
-#include "../memory.h"
+#include "../kstd/memory.h"
 #include "../requests/requests.h"
 #include "../terminal/terminal.h"
 #include <stdint.h>
