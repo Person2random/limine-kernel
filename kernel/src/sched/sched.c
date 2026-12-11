@@ -24,7 +24,6 @@ _Static_assert(sizeof(struct interrupt_frame) == 176,
 		"interrupt frame size must match stub.asm");
 
 void sleep_thread(void){
-	print("yooo\n");
 	for(;;)
 		__asm__ volatile("sti;hlt");
 
@@ -116,7 +115,7 @@ void sched_start(void){
 	gdt_set_rsp0(first->kstack_top);
 	__asm__ volatile("movq %0, %%cr3" : : "r"((uint64_t)first->cr3) : "memory");
 	timer_schedule(10);
-	context_start(&(first->context));
+	context_switch(&(first->context));
 }
 
 static void save_interrupted_context(struct thread_context* context,
