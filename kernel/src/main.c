@@ -50,6 +50,8 @@ static void hcf(void) {
 }
 
 
+
+extern void syscall_test(void);
 extern uint64_t rust_test(void);
 // The following will be our kernel's entry point.
 // If renaming kmain() to something else, make sure to change the

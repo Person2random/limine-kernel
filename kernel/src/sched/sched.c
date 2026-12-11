@@ -25,6 +25,15 @@ _Static_assert(sizeof(struct interrupt_frame) == 176,
 		"interrupt frame size must match stub.asm");
 
 void sleep_thread(void){
+	__asm__ volatile(
+			".intel_syntax noprefix\n\t"
+			"mov rax, 1\n\t"
+			"int 0x80\n\t"
+			".att_syntax prefix"
+			:
+			:
+			: "rax"
+			);
 	for(;;)
 		__asm__ volatile("sti;hlt");
 
@@ -201,3 +210,14 @@ void sched_tick(struct interrupt_frame* frame) {
 	context_switch(&(next->context));
 }
 
+///Removes thread from runnable queue
+///Doesn't free any resources
+void sched_remove_thread(struct thread *t){
+	t->prev->next = t->next;
+	t->next->prev = t->prev;
+	return;
+}
+
+struct thread* get_current_thread(void){
+	return current_thread;
+}

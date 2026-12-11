@@ -8,6 +8,7 @@
 #include "sched/sched.h"
 #include <stdint.h>
 #include "idt.h"
+#include "userspace/syscalls.h"
 extern void ps2_keyboard_irq(void);
 extern void ps2_mouse_irq(void);
 
@@ -86,6 +87,9 @@ void interrupt_handler(struct interrupt_frame* frame){
 		case 76:
 			ps2_mouse_irq();
 			lapic_eoi();
+			break;
+		case 128:
+			handle_syscall(frame);
 			break;
 	}
 	return;
