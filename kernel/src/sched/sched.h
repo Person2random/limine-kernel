@@ -2,6 +2,7 @@
 #define SCHED_H
 #include "cpu/context/context.h"
 #include <stdbool.h>
+#include "ipc/ipc.h"
 enum exec_state {
 	READY,
 	RUNNING,
@@ -10,7 +11,8 @@ enum exec_state {
 	TERMINATED,
 };
 ///The amount of physical memory to allocate each time when spawning a new thread for its kernel stack
-#define KSTACK_SIZE 16384 
+#define KSTACK_SIZE 20480 
+#define FILE_DESCS_PER_T 256
 
 struct thread {
 	struct thread_context context;
@@ -25,6 +27,7 @@ struct thread {
 	void* kstack_base;
 	struct thread* next;
 	struct thread* prev;
+	struct file_handle* file_descs[FILE_DESCS_PER_T];
 };
 
 struct interrupt_frame;

@@ -25,15 +25,6 @@ _Static_assert(sizeof(struct interrupt_frame) == 176,
 		"interrupt frame size must match stub.asm");
 
 void sleep_thread(void){
-	__asm__ volatile(
-			".intel_syntax noprefix\n\t"
-			"mov rax, 1\n\t"
-			"int 0x80\n\t"
-			".att_syntax prefix"
-			:
-			:
-			: "rax"
-			);
 	for(;;)
 		__asm__ volatile("sti;hlt");
 
@@ -97,6 +88,9 @@ struct thread* thread_create(void (*entry)(void),uint64_t cr3, bool isuser, uint
 		t->context.rsp = t->kstack_top - sizeof(uint64_t);
 		t->context.cs  = 0x08;
 		t->context.ss  = 0x10;
+	}
+	for(size_t i = 0; i < FILE_DESCS_PER_T; i++){
+		t->file_descs[i] = (struct file_handle*)0;
 	}
 	return t;
 

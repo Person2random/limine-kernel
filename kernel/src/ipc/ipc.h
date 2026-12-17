@@ -21,6 +21,6 @@ struct file_handle {
 	uint64_t owner_tid;
 
 };
-
+int read_c(struct file_handle* fh, uint64_t sender_tid, char* out);
 
 #endif

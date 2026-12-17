@@ -24,6 +24,7 @@
 #include "kstd/memory.h"
 #include "timer/timer.h"
 #include "sched/sched.h"
+#include "sys/panic.h"
 // Set the base revision to 6, this is recommended as this is the latest
 // base revision described by the Limine boot protocol specification.
 // See specification for further info.
@@ -51,7 +52,21 @@ static void hcf(void) {
 
 
 
-extern void syscall_test(void);
+void syscall_test(void){
+	for(;;){
+	__asm__ volatile(
+			".intel_syntax noprefix\n\t"
+			"mov rax, 2\n\t"
+			"mov rdi,0\n\t"
+			"int 0x80\n\t"
+			".att_syntax prefix"
+			:
+			:
+			: "rax"
+			);
+	__asm__ volatile("sti;hlt");
+	}
+}
 extern uint64_t rust_test(void);
 // The following will be our kernel's entry point.
 // If renaming kmain() to something else, make sure to change the
@@ -106,7 +121,12 @@ void kmain(void) {
 		}
 		kfree((void*)mem);
 	}
+	struct thread *t = thread_create(syscall_test,read_cr3(),false,0);
+	if(!t){
+		kernel_panic("test failed, thread creation failed",0x4);
+	}
 	print("Done\n");
 	sched_init();
+	sched_add_thread(t);
 	sched_start();
 }
